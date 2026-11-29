@@ -393,6 +393,8 @@ select.mini{width:auto;max-width:140px;font-size:14px;padding:4px 8px}
 .gadd{align-self:flex-start;margin:2px 0 0 16px;padding:1px 8px;font-size:12.5px}
 .gtrack{position:relative;flex-shrink:0;cursor:grab}
 .gspan{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--c) 6%,transparent);border-left:2px dashed color-mix(in srgb,var(--c) 45%,#fff);border-right:2px dashed color-mix(in srgb,var(--c) 45%,#fff)}
+.gwar{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 9%,transparent) 0 6px,transparent 6px 12px);border-right:2px dotted color-mix(in srgb,var(--c) 55%,#fff)}
+.gwar span{position:absolute;bottom:3px;left:6px;font-size:11px;color:color-mix(in srgb,var(--c) 70%,#2b2540);white-space:nowrap;opacity:.8}
 .gover{position:absolute;top:0;bottom:0;pointer-events:none;z-index:1}
 .gml{position:absolute;top:0;bottom:0;border-left:1px solid #ede8f5}
 .gtoday{position:absolute;top:0;bottom:0;width:2px;background:#e5486f;z-index:3;box-shadow:0 0 0 2px rgba(229,72,111,.12)}
@@ -523,7 +525,7 @@ const ic=(n,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="no
 
 const STATUS={todo:{t:'ต้องทำ',c:'#9b92b3'},doing:{t:'กำลังทำ',c:'#8b5cf6'},review:{t:'รอตรวจ',c:'#ec4899'},done:{t:'เสร็จแล้ว',c:'#10b981'}};
 const ORDER=['todo','doing','review','done'];
-const PSTATUS={planning:{t:'วางแผน',c:'#a78bfa'},active:{t:'ดำเนินการ',c:'#8b5cf6'},hold:{t:'พักไว้',c:'#f59e0b'},done:{t:'ปิดโครงการ',c:'#10b981'}};
+const PSTATUS={planning:{t:'วางแผน',c:'#a78bfa'},active:{t:'ดำเนินการ',c:'#8b5cf6'},warranty:{t:'ระยะรับประกัน',c:'#14b8a6'},hold:{t:'พักไว้',c:'#f59e0b'},done:{t:'ปิดโครงการ',c:'#10b981'}};
 const PRIO={high:{t:'ด่วน'},med:{t:'ปกติ'},low:{t:'ไม่เร่ง'}};
 const COLORS=['#8b5cf6','#ec4899','#10b981','#a855f7','#f472b6','#14b8a6','#6366f1','#f59e0b'];
 const COLOR_GROUPS=[
@@ -565,6 +567,8 @@ function health(p){
   if(p.status==='done')return{t:'ปิดแล้ว',c:'#10b981'};
   if(p.status==='hold')return{t:'พักไว้',c:'#f59e0b'};
   const t=todayISO(),pr=progress(p.id);
+  if(p.status==='warranty'){if(projTasks(p.id).some(isOverdue))return{t:'มีงานเกินกำหนด',c:'#f59e0b'};
+    if(p.warrantyEnd){const n=daysBetween(t,p.warrantyEnd);return n<0?{t:'พ้นระยะรับประกันแล้ว',c:'#94a3b8'}:{t:'รับประกันเหลือ '+n+' วัน',c:'#14b8a6'}}return{t:'อยู่ในระยะรับประกัน',c:'#14b8a6'}}
   if(p.end&&t>p.end)return{t:'เลยกำหนดโครงการ',c:'#e5486f'};
   if(p.start&&p.end&&t>=p.start&&projTasks(p.id).length){const tot=daysBetween(p.start,p.end)||1;const el=daysBetween(p.start,t)/tot*100;if(el-pr>25)return{t:'เสี่ยงล่าช้า',c:'#f59e0b'}}
   if(projTasks(p.id).some(isOverdue))return{t:'มีงานเกินกำหนด',c:'#f59e0b'};
@@ -702,7 +706,8 @@ function vProject(){
       <div><small>ผู้ว่าจ้าง / หน่วยงาน</small><b>${esc(p.client)||'–'}</b></div>
       <div><small>รายงานต่อ</small><b>${esc(p.manager)||'–'}</b></div>
       <div><small>ระยะเวลา</small><b>${thDate(p.start)} – ${thDate(p.end)}</b></div>
-      <div><small>เวลาคงเหลือ</small><b class="${remain!=null&&remain<0?'late':''}">${remain==null?'–':remain<0?'เลยมา '+(-remain)+' วัน':remain+' วัน'}</b></div>
+      ${p.status==='warranty'?`<div><small>ระยะรับประกัน</small><b>${p.warrantyEnd?'ถึง '+thDate(p.warrantyEnd)+(daysBetween(t,p.warrantyEnd)>=0?` (เหลือ ${daysBetween(t,p.warrantyEnd)} วัน)`:' (พ้นแล้ว)'):'–'}</b></div>`
+      :`<div><small>เวลาคงเหลือ</small><b class="${remain!=null&&remain<0?'late':''}">${remain==null?'–':remain<0?'เลยมา '+(-remain)+' วัน':remain+' วัน'}</b></div>`}
     </div>
     <div class="bigbar"><i style="width:${pr}%"></i></div>
     <div class="meta"><b style="color:var(--ink)">${pr}%</b><span>เสร็จ ${ts.filter(x=>x.status==='done').length} จาก ${ts.length} งาน</span>${ts.filter(isOverdue).length?`<span class="late">เกินกำหนด ${ts.filter(isOverdue).length} งาน</span>`:''}</div>
@@ -812,9 +817,9 @@ function monthView(pid){
   const total=Math.ceil((off+dim)/7)*7,t=todayISO();const cells=[];
   for(let i=0;i<total;i++){
     const d=new Date(y,mo,1-off+i),iso=fmtISO(d),inM=d.getMonth()===mo;
-    const pl=S.tasks.filter(x=>onDay(x,iso)&&fP(x)).sort(sortTask),dd=S.tasks.filter(x=>x.due===iso&&x.status!=='done'&&fP(x)),pe=S.projects.filter(p=>p.end===iso&&(!pid||p.id===pid)),ps=prj&&prj.start===iso,inR=prj&&prj.start&&prj.end&&iso>=prj.start&&iso<=prj.end;
+    const pl=S.tasks.filter(x=>onDay(x,iso)&&fP(x)).sort(sortTask),dd=S.tasks.filter(x=>x.due===iso&&x.status!=='done'&&fP(x)),pe=S.projects.filter(p=>p.end===iso&&(!pid||p.id===pid)),ps=prj&&prj.start===iso,inR=prj&&prj.start&&prj.end&&iso>=prj.start&&iso<=(prj.warrantyEnd>prj.end?prj.warrantyEnd:prj.end),we=prj&&prj.warrantyEnd===iso;
     cells.push(`<div class="cd ${inM?'':'out'} ${iso===t?'today':''} ${pid&&!inR?'offr':''}" data-drop="plan:${iso}" data-act="addOnDay" data-d="${iso}" title="เพิ่มงานหรือนัดหมาย"><div class="cdn">${d.getDate()}</div>
-      ${ps?`<div class="cev pe" style="--c:${prj.color}">${ic('flag',11)}<span>เริ่มโครงการ</span></div>`:''}
+      ${ps?`<div class="cev pe" style="--c:${prj.color}">${ic('flag',11)}<span>เริ่มโครงการ</span></div>`:''}${we?`<div class="cev" style="--c:#14b8a6">${ic('flag',11)}<span>สิ้นสุดรับประกัน</span></div>`:''}
       ${pe.map(p=>`<div class="cev pe" style="--c:${p.color}" data-act="openProject" data-id="${p.id}" title="สิ้นสุดโครงการ: ${esc(p.name)}">${ic('flag',11)}<span>${pid?'สิ้นสุดโครงการ':esc(p.name)}</span></div>`).join('')}
       ${evOn(iso).filter(fP).map(e=>`<div class="cev" style="--c:${(ETYPE[e.type]||ETYPE.other).c};font-weight:500;${!pid&&e.projectId?`box-shadow:inset 3px 0 0 ${(S.projects.find(p=>p.id===e.projectId)||{}).color||'transparent'};`:''}${e.done?'opacity:.5':''}" data-drag="ev:${e.id}" data-act="editEvent" data-id="${e.id}" title="${(ETYPE[e.type]||ETYPE.other).t}: ${esc(e.title)}">${ic((ETYPE[e.type]||ETYPE.other).i,11)}<span>${e.time?e.time+' ':''}${esc(e.title)}</span></div>`).join('')}
       ${pl.map(x=>`<div class="cev pl ${x.status==='done'?'dn':''}" style="--c:${projOf(x)?.color||'#a78bfa'}" data-drag="${x.id}" data-act="editTask" data-id="${x.id}" title="ทำ: ${esc(x.title)}"><span>${esc(x.title)}</span></div>`).join('')}
@@ -871,14 +876,15 @@ function vTimeline(){
   const t=todayISO(),pxd=ui.gpx,nw=gNW(),showDone=ui.gdone;
   const taskOk=x=>(showDone||x.status!=='done')&&(!ui.ga||x.assignee===ui.ga)&&(x.plan||x.due);
   const hasNone=S.tasks.some(x=>!x.projectId&&taskOk(x))||S.events.some(e=>!e.projectId);
-  const allProjs=S.projects.filter(p=>showDone||p.status!=='done');
+  const live=p=>S.tasks.some(x=>x.projectId===p.id&&x.status!=='done')||S.events.some(e=>e.projectId===p.id&&!e.done&&e.date>=addDays(t,-14))||(p.warrantyEnd&&p.warrantyEnd>=t);
+  const allProjs=S.projects.filter(p=>showDone||p.status!=='done'||live(p));
   const sel=id=>!ui.gf||ui.gf.includes(id);
   const groups=allProjs.filter(p=>sel(p.id)).map(p=>({key:p.id,p,name:p.name,color:p.color,tasks:S.tasks.filter(x=>x.projectId===p.id&&taskOk(x)),evs:S.events.filter(e=>e.projectId===p.id)}));
   if(hasNone&&sel('_none'))groups.push({key:'_none',p:null,name:'ไม่ระบุโครงการ',color:'#94a3b8',tasks:S.tasks.filter(x=>!x.projectId&&taskOk(x)),evs:S.events.filter(e=>!e.projectId)});
   const undated=S.tasks.filter(x=>x.status!=='done'&&!x.plan&&!x.due&&(!ui.ga||x.assignee===ui.ga)&&sel(x.projectId||'_none')).length;
 
   // ---- range
-  const ds=[t];groups.forEach(g=>{if(g.p){g.p.start&&ds.push(g.p.start);g.p.end&&ds.push(g.p.end)}g.tasks.forEach(x=>{if(x.plan)ds.push(x.plan,pEnd(x));if(x.due)ds.push(x.due)});g.evs.forEach(e=>ds.push(e.date))});
+  const ds=[t];groups.forEach(g=>{if(g.p){g.p.start&&ds.push(g.p.start);g.p.end&&ds.push(g.p.end);g.p.warrantyEnd&&ds.push(g.p.warrantyEnd)}g.tasks.forEach(x=>{if(x.plan)ds.push(x.plan,pEnd(x));if(x.due)ds.push(x.due)});g.evs.forEach(e=>ds.push(e.date))});
   let mn=ds.reduce((a,b)=>b<a?b:a),mx=ds.reduce((a,b)=>b>a?b:a);
   if(mn>addDays(t,-45))mn=addDays(t,-45);if(mx<addDays(t,150))mx=addDays(t,150);
   const s0=new Date(mn+'T00:00:00');s0.setDate(1);const e0=new Date(mx+'T00:00:00');e0.setMonth(e0.getMonth()+2,0);
@@ -911,8 +917,9 @@ function vTimeline(){
     nTasks+=tI.length;nEv+=evI.length;
     const evL=gPack(evI,8),tL=col?(tI.length?1:0):gPack(tI);
     const tTop=6+evL*EH+(evL?2:0);
-    const h=Math.max(col?44:(innerWidth<=820?54:(g.p?106:76)),tTop+Math.max(1,tL)*LH+8);
+    const h=Math.max(col?44:(innerWidth<=820?54:(g.p?(g.p.warrantyEnd?122:106):76)),tTop+Math.max(1,tL)*LH+8);
     let inner='';
+    if(g.p&&g.p.end&&g.p.warrantyEnd&&g.p.warrantyEnd>g.p.end)inner+=`<div class="gwar" style="left:${X(g.p.end)+pxd}px;width:${X(g.p.warrantyEnd)-X(g.p.end)}px;--c:${c}" title="ระยะรับประกัน ${thDate(addDays(g.p.end,1))} – ${thDate(g.p.warrantyEnd)}"><span>ระยะรับประกัน</span></div>`;
     if(g.p&&g.p.start&&g.p.end)inner+=`<div class="gspan" style="left:${X(g.p.start)}px;width:${X(g.p.end)-X(g.p.start)+pxd}px;--c:${c}" title="ช่วงโครงการ ${thDate(g.p.start)} – ${thDate(g.p.end)}"></div>`;
     evI.forEach(it=>{const ty=ETYPE[it.ev.type]||ETYPE.other,top=6+it.lane*EH,past=it.ev.done||it.ev.date<t;
       inner+=`<div class="gev ${past?'past':''}" data-gk="e:${it.ev.id}" data-act="editEvent" data-id="${it.ev.id}" style="left:${it.x}px;top:${top}px;--c:${ty.c}" title="${ty.t}: ${esc(it.ev.title)} · ${thDate(it.ev.date,{weekday:'short',day:'numeric',month:'short'})}${it.ev.place?' · '+esc(it.ev.place):''}">${ic(ty.i,11)}</div>
@@ -932,7 +939,7 @@ function vTimeline(){
     });
     if(!tI.length&&!evI.length)inner+=`<span class="gempty" style="left:${Math.max(8,X(t)+12)}px">ยังไม่มีงานหรือนัดที่มีวันที่ — ดับเบิลคลิกตรงนี้เพื่อเพิ่มงาน</span>`;
     const pr=g.p?progress(g.p.id):0;
-    const meta=g.p?[g.p.start&&g.p.end?`${thDate(g.p.start)} – ${thDate(g.p.end)}`:'ยังไม่ระบุช่วงโครงการ',`${pr}% · ${projTasks(g.p.id).filter(x=>x.status!=='done').length} งานค้าง`]:[`${g.tasks.length} งาน`];
+    const meta=g.p?[g.p.start&&g.p.end?`${thDate(g.p.start)} – ${thDate(g.p.end)}`:'ยังไม่ระบุช่วงโครงการ',...(g.p.warrantyEnd?['รับประกันถึง '+thDate(g.p.warrantyEnd)]:[]),`${pr}% · ${projTasks(g.p.id).filter(x=>x.status!=='done').length} งานค้าง`]:[`${g.tasks.length} งาน`];
     return`<div class="grow ${col?'gcl':''}"><div class="gname" style="width:${nw}px;height:${h}px;box-shadow:inset 4px 0 0 ${c}">
       <div class="gn-top"><button class="gcol" data-act="gcol" data-id="${g.key}" title="${col?'ขยาย':'ยุบ'}">${col?'▸':'▾'}</button>${g.p?`<b data-act="openProject" data-id="${g.p.id}" title="เปิดหน้าโครงการ">${esc(g.name)}</b>`:`<b style="cursor:default">${esc(g.name)}</b>`}</div>
       ${meta.map(m=>`<div class="gn-meta">${m}</div>`).join('')}
@@ -960,7 +967,7 @@ function vTimeline(){
     <div class="gbody"><div class="gover" style="left:${nw}px;width:${W}px">${mlines.join('')}<div class="gtoday" style="left:${X(t)+pxd/2-1}px"></div></div>${blocks}</div>
   </div></div>`:'<div class="card empty">ไม่มีโครงการที่ตรงกับตัวกรอง</div>'}
   <div class="gleg"><span><b class="lg" style="background:#8b5cf6"></b>กำลังทำ / รอตรวจ</span><span><b class="lg" style="background:#ede5ff;border:1.5px solid #a78bfa"></b>ต้องทำ</span><span><b class="lg" style="background:#e5486f;width:3px"></b>กำหนดส่ง</span>
-    <span>◆ งานที่มีแต่วันส่ง</span><span>● นัดหมาย</span><span><b class="lg" style="background:#e5486f;width:2px;height:14px"></b>วันนี้</span><span><b class="lg" style="border:1.5px dashed #c4b5fd;background:#faf7ff"></b>ช่วงโครงการ</span></div>
+    <span>◆ งานที่มีแต่วันส่ง</span><span>● นัดหมาย</span><span><b class="lg" style="background:#e5486f;width:2px;height:14px"></b>วันนี้</span><span><b class="lg" style="border:1.5px dashed #c4b5fd;background:#faf7ff"></b>ช่วงโครงการ</span><span><b class="lg" style="background:repeating-linear-gradient(135deg,#ccfbf1 0 3px,#fff 3px 6px);border-right:2px dotted #14b8a6"></b>ระยะรับประกัน</span></div>
   <div class="gleg" style="margin-top:4px">ยืด/หดสเกล: ลากแถบวันที่ด้านบนซ้าย–ขวา · เลื่อนแถบปรับ · Ctrl + ล้อเมาส์ (หรือถ่างนิ้วบนทัชแพด/มือถือ) · ลากพื้นที่ว่างเพื่อเลื่อนซ้าย–ขวา · ลากแถบงานเพื่อย้ายวัน · ลากขอบขวาเพื่อปรับจำนวนวัน · ดับเบิลคลิกพื้นที่ว่างเพื่อเพิ่มงานวันนั้น
     ${undated?` · <a href="#/calendar" style="color:#7c3aed">มี ${undated} งานยังไม่มีวันที่ → ไปกองงาน</a>`:''}</div>`;
   return{title:'ไทม์ไลน์ · Gantt Chart',sub:'ภาพรวมงานและนัดหมายของทุกโครงการตามเวลา',html,actions:evBtn()+newTaskBtn(),after:()=>{
@@ -1161,7 +1168,7 @@ function projectForm(p){
   <div class="frow"><label>ผู้ว่าจ้าง / หน่วยงาน<input name="client" value="${esc(x.client)}"></label>
   <label>รายงานต่อ (หัวหน้า/ผู้จัดการ)<input name="manager" list="mgrList" value="${esc(x.manager)}"><datalist id="mgrList">${managers().map(m=>`<option value="${esc(m)}">`).join('')}</datalist></label></div>
   <div class="frow"><label>สถานะ<select name="status">${Object.entries(PSTATUS).map(([k,v])=>`<option value="${k}" ${x.status===k?'selected':''}>${v.t}</option>`).join('')}</select></label>
-  <label>วันเริ่ม<input type="date" name="start" value="${x.start||''}"></label><label>วันสิ้นสุด<input type="date" name="end" value="${x.end||''}"></label></div>
+  <label>วันเริ่ม<input type="date" name="start" value="${x.start||''}"></label><label>วันสิ้นสุด<input type="date" name="end" value="${x.end||''}"></label><label>สิ้นสุดระยะรับประกัน <span style="font-weight:400">(ถ้ามี)</span><input type="date" name="warrantyEnd" value="${x.warrantyEnd||''}"></label></div>
   <div class="swg"><span style="font-size:14px;color:var(--muted);font-weight:500">สีประจำโครงการ</span>
     ${COLOR_GROUPS.map(([g,cs])=>`<div class="gl">${g}</div><div class="swatches">${cs.map(c=>`<label class="sw" title="${c}"><input type="radio" name="color" value="${c}" ${c===x.color?'checked':''}><span style="background:${c}"></span></label>`).join('')}</div>`).join('')}
     <div class="gl">สีอื่น (เลือกเอง)</div><div class="swatches" style="align-items:center">
