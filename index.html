@@ -386,6 +386,17 @@ select.mini{width:auto;max-width:140px;font-size:14px;padding:4px 8px}
 .grow:hover .gname{background:#fcfaff}
 .gname>*{flex-shrink:0}
 .gn-top{display:flex;align-items:center;gap:4px;min-width:0}
+.ggrip{touch-action:none;cursor:grab;color:#cbbfe3;display:grid;place-items:center;flex-shrink:0;margin-left:-4px}
+.ggrip:hover{color:#7c3aed}
+.gname{position:sticky}
+.gmv{position:absolute;right:6px;top:6px;display:none;flex-direction:column;gap:1px;z-index:2}
+.gmv button{border:1px solid var(--line);background:#fff;border-radius:6px;font-size:9px;line-height:1;padding:3px 5px;color:var(--muted)}
+.gmv button:hover{color:#7c3aed;border-color:#c4b5fd}
+.grow:hover .gmv{display:flex}
+.grow.gdrag{opacity:.45}
+.grow.gb4>.gname,.grow.gb4>.gtrack{box-shadow:inset 0 3px 0 #8b5cf6!important}
+.grow.gaf>.gname,.grow.gaf>.gtrack{box-shadow:inset 0 -3px 0 #8b5cf6!important}
+@media (hover:none){.gmv{display:flex}}
 .gn-top b{font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gn-top b:hover{color:#6d3fe0;text-decoration:underline}
 .gcol{border:0;background:none;color:var(--muted);padding:0;font-size:13px;width:18px;flex-shrink:0}
@@ -868,8 +879,20 @@ function gZoomTo(px,anchorX,dayAnchor){const gw=$('#gw');px=Math.min(GMAX,Math.m
   if(gw){const nw=gNW();if(anchorX==null)anchorX=(gw.clientWidth-nw)/2;if(dayAnchor==null)dayAnchor=(gw.scrollLeft+anchorX)/ui.gpx;ui.gsx=dayAnchor*px-anchorX}
   ui.gpx=px;ganttPrefsSave();gRender()}
 const gNW=()=>innerWidth<=820?118:236;
-function ganttPrefsSave(){try{localStorage.setItem('pmdesk-gantt',JSON.stringify({gf:ui.gf,gpx:ui.gpx,gdone:ui.gdone,gc:ui.gc,ga:ui.ga}))}catch(e){}}
-(function(){Object.assign(ui,{gf:null,gz:'week',gdone:false,gc:[],ga:'',gsx:null});try{const p=JSON.parse(localStorage.getItem('pmdesk-gantt')||'{}');if(p&&typeof p==='object')Object.assign(ui,p)}catch(e){}if(!(ui.gpx>0))ui.gpx=GZ[ui.gz]?GZ[ui.gz].px:15;ui.gpx=Math.min(GMAX,Math.max(GMIN,ui.gpx));if(!Array.isArray(ui.gc))ui.gc=[]})();
+function ganttPrefsSave(){try{localStorage.setItem('pmdesk-gantt',JSON.stringify({gf:ui.gf,gpx:ui.gpx,gdone:ui.gdone,gc:ui.gc,ga:ui.ga,gsort:ui.gsort}))}catch(e){}}
+(function(){Object.assign(ui,{gsort:'auto',gf:null,gz:'week',gdone:false,gc:[],ga:'',gsx:null});try{const p=JSON.parse(localStorage.getItem('pmdesk-gantt')||'{}');if(p&&typeof p==='object')Object.assign(ui,p)}catch(e){}if(!(ui.gpx>0))ui.gpx=GZ[ui.gz]?GZ[ui.gz].px:15;ui.gpx=Math.min(GMAX,Math.max(GMIN,ui.gpx));if(!Array.isArray(ui.gc))ui.gc=[]})();
+// next deadline of a project: open task due dates and unsent submissions (incl. overdue); fallback = next plan/meeting
+function gNext(pid){const t=todayISO(),pick=a=>a.length?a.reduce((x,y)=>y<x?y:x):null;
+  const tk=S.tasks.filter(x=>(x.projectId||'')===pid&&x.status!=='done'),ev=S.events.filter(e=>(e.projectId||'')===pid&&!e.done);
+  const dl=pick([...tk.filter(x=>x.due).map(x=>x.due),...ev.filter(e=>e.type==='submit').map(e=>e.date)]);
+  if(dl)return{r:0,d:dl};const nx=pick([...tk.filter(x=>x.plan&&pEnd(x)>=t).map(x=>x.plan),...ev.filter(e=>e.date>=t).map(e=>e.date)]);return nx?{r:1,d:nx}:{r:2,d:'9999'}}
+function gOrder(groups){
+  const auto=[...groups].sort((a,b)=>{if(a.key==='_none')return 1;if(b.key==='_none')return -1;const x=gNext(a.key),y=gNext(b.key);return x.r-y.r||x.d.localeCompare(y.d)||a.name.localeCompare(b.name,'th')});
+  if(ui.gsort!=='manual'||!Array.isArray(S.ganttOrder))return auto;
+  const idx=k=>{const i=S.ganttOrder.indexOf(k);return i<0?1e6+auto.indexOf(groups.find(g=>g.key===k)):i};
+  return[...groups].sort((a,b)=>a.key==='_none'?1:b.key==='_none'?-1:idx(a.key)-idx(b.key))}
+const gCurKeys=()=>[...document.querySelectorAll('#gw .grow')].map(r=>r.dataset.key).filter(k=>k&&k!=='_none');
+function gSetOrder(keys){const rest=(Array.isArray(S.ganttOrder)?S.ganttOrder:[]).filter(k=>!keys.includes(k));S.ganttOrder=[...keys,...rest];ui.gsort='manual';ganttPrefsSave();save();render()}
 const gEst=s=>Math.min(300,String(s).length*7.4+18);
 function gPack(items,gap=6){const lanes=[];items.sort((a,b)=>a.s-b.s).forEach(it=>{let i=lanes.findIndex(end=>end+gap<=it.s);if(i<0){i=lanes.length;lanes.push(0)}lanes[i]=it.e;it.lane=i});return lanes.length}
 function vTimeline(){
@@ -881,6 +904,7 @@ function vTimeline(){
   const sel=id=>!ui.gf||ui.gf.includes(id);
   const groups=allProjs.filter(p=>sel(p.id)).map(p=>({key:p.id,p,name:p.name,color:p.color,tasks:S.tasks.filter(x=>x.projectId===p.id&&taskOk(x)),evs:S.events.filter(e=>e.projectId===p.id)}));
   if(hasNone&&sel('_none'))groups.push({key:'_none',p:null,name:'ไม่ระบุโครงการ',color:'#94a3b8',tasks:S.tasks.filter(x=>!x.projectId&&taskOk(x)),evs:S.events.filter(e=>!e.projectId)});
+  {const o=gOrder(groups);groups.length=0;groups.push(...o)}
   const undated=S.tasks.filter(x=>x.status!=='done'&&!x.plan&&!x.due&&(!ui.ga||x.assignee===ui.ga)&&sel(x.projectId||'_none')).length;
 
   // ---- range
@@ -917,7 +941,7 @@ function vTimeline(){
     nTasks+=tI.length;nEv+=evI.length;
     const evL=gPack(evI,8),tL=col?(tI.length?1:0):gPack(tI);
     const tTop=6+evL*EH+(evL?2:0);
-    const h=Math.max(col?44:(innerWidth<=820?54:(g.p?(g.p.warrantyEnd?122:106):76)),tTop+Math.max(1,tL)*LH+8);
+    const h=Math.max(col?44:(innerWidth<=820?54:(g.p?(g.p.warrantyEnd?122:106)+(gNext(g.key).r===0?18:0):76)),tTop+Math.max(1,tL)*LH+8);
     let inner='';
     if(g.p&&g.p.end&&g.p.warrantyEnd&&g.p.warrantyEnd>g.p.end)inner+=`<div class="gwar" style="left:${X(g.p.end)+pxd}px;width:${X(g.p.warrantyEnd)-X(g.p.end)}px;--c:${c}" title="ระยะรับประกัน ${thDate(addDays(g.p.end,1))} – ${thDate(g.p.warrantyEnd)}"><span>ระยะรับประกัน</span></div>`;
     if(g.p&&g.p.start&&g.p.end)inner+=`<div class="gspan" style="left:${X(g.p.start)}px;width:${X(g.p.end)-X(g.p.start)+pxd}px;--c:${c}" title="ช่วงโครงการ ${thDate(g.p.start)} – ${thDate(g.p.end)}"></div>`;
@@ -940,9 +964,11 @@ function vTimeline(){
     if(!tI.length&&!evI.length)inner+=`<span class="gempty" style="left:${Math.max(8,X(t)+12)}px">ยังไม่มีงานหรือนัดที่มีวันที่ — ดับเบิลคลิกตรงนี้เพื่อเพิ่มงาน</span>`;
     const pr=g.p?progress(g.p.id):0;
     const meta=g.p?[g.p.start&&g.p.end?`${thDate(g.p.start)} – ${thDate(g.p.end)}`:'ยังไม่ระบุช่วงโครงการ',...(g.p.warrantyEnd?['รับประกันถึง '+thDate(g.p.warrantyEnd)]:[]),`${pr}% · ${projTasks(g.p.id).filter(x=>x.status!=='done').length} งานค้าง`]:[`${g.tasks.length} งาน`];
-    return`<div class="grow ${col?'gcl':''}"><div class="gname" style="width:${nw}px;height:${h}px;box-shadow:inset 4px 0 0 ${c}">
-      <div class="gn-top"><button class="gcol" data-act="gcol" data-id="${g.key}" title="${col?'ขยาย':'ยุบ'}">${col?'▸':'▾'}</button>${g.p?`<b data-act="openProject" data-id="${g.p.id}" title="เปิดหน้าโครงการ">${esc(g.name)}</b>`:`<b style="cursor:default">${esc(g.name)}</b>`}</div>
-      ${meta.map(m=>`<div class="gn-meta">${m}</div>`).join('')}
+    const nx=gNext(g.key),nxl=nx.r===0?(nx.d<t?`<span class="late">⚠ เลยกำหนดส่ง ${thDate(nx.d)}</span>`:`<span style="color:#b45309">⏰ ส่งถัดไป ${thDate(nx.d,{weekday:'short',day:'numeric',month:'short'})}</span>`):'';
+    return`<div class="grow ${col?'gcl':''}" data-key="${g.key}"><div class="gname" style="width:${nw}px;height:${h}px;box-shadow:inset 4px 0 0 ${c}">
+      ${g.key==='_none'?'':`<div class="gmv"><button data-act="gmove" data-id="${g.key}" data-d="-1" title="เลื่อนขึ้น">▲</button><button data-act="gmove" data-id="${g.key}" data-d="1" title="เลื่อนลง">▼</button></div>`}
+      <div class="gn-top">${g.key==='_none'?'':`<span class="ggrip" data-id="${g.key}" title="ลากเพื่อจัดลำดับ">${ic('grip',14)}</span>`}<button class="gcol" data-act="gcol" data-id="${g.key}" title="${col?'ขยาย':'ยุบ'}">${col?'▸':'▾'}</button>${g.p?`<b data-act="openProject" data-id="${g.p.id}" title="เปิดหน้าโครงการ">${esc(g.name)}</b>`:`<b style="cursor:default">${esc(g.name)}</b>`}</div>
+      ${nxl?`<div class="gn-meta" style="font-weight:500">${nxl}</div>`:''}${meta.map(m=>`<div class="gn-meta">${m}</div>`).join('')}
       ${col?'':`<button class="btn sm ghost gadd" data-act="newTask" data-p="${g.p?g.p.id:''}">${ic('plus',13)} งาน</button>`}</div>
       <div class="gtrack" data-gp="${g.p?g.p.id:''}" style="width:${W}px;height:${h}px;${weBg}">${inner}</div></div>`;
   }).join('');
@@ -959,6 +985,7 @@ function vTimeline(){
     <button class="btn sm" data-act="gnav" data-d="-1" title="เลื่อนซ้าย">${ic('back',15)}</button><button class="btn sm" data-act="gtoday">วันนี้</button><button class="btn sm" data-act="gnav" data-d="1" title="เลื่อนขวา">${ic('next',15)}</button>
     <select data-f="ga" title="ดูงานของใคร"><option value="">ทุกคน</option>${opts(S.members,ui.ga)}</select>
     <button class="pchip ${ui.gdone?'on':''}" data-act="gdone">${ui.gdone?'✓ ':''}แสดงงานที่เสร็จแล้ว</button>
+    <div class="seg" title="ลำดับโครงการ"><button class="${ui.gsort!=='manual'?'on':''}" data-act="gsort" data-m="auto">ใกล้ส่งก่อน</button><button class="${ui.gsort==='manual'?'on':''}" data-act="gsort" data-m="manual">ลำดับที่จัดเอง</button></div>
     <button class="btn sm ghost" data-act="gcolAll">${groups.length&&groups.every(g=>ui.gc.includes(g.key))?'ขยายทั้งหมด':'ยุบทั้งหมด'}</button>
     <span class="sp"></span><span class="muted" style="font-size:13px">${groups.length} โครงการ · ${nTasks} งาน · ${nEv} นัด</span>
   </div>
@@ -1009,6 +1036,18 @@ document.addEventListener('pointerup',()=>{
     else if(x.due){x.due=addDays(x.due,g.dd);toast('ย้ายวันส่งเป็น '+thDate(x.due))}}}
   save();render();
 });
+let gro=null;
+document.addEventListener('pointerdown',e=>{const gr=e.target.closest&&e.target.closest('.ggrip');if(!gr)return;e.preventDefault();e.stopPropagation();
+  gro={key:gr.dataset.id,row:gr.closest('.grow'),y0:e.clientY,y:e.clientY,on:false,tgt:null,pos:null}},true);
+document.addEventListener('pointermove',e=>{if(!gro)return;gro.y=e.clientY;
+  if(!gro.on){if(Math.abs(e.clientY-gro.y0)<5)return;gro.on=true;gro.row.classList.add('gdrag');document.body.classList.add('is-dragging');
+    gro.tm=setInterval(()=>{const gw=$('#gw');if(!gw||!gro)return;const r=gw.getBoundingClientRect();if(gro.y<r.top+70)gw.scrollTop-=14;else if(gro.y>r.bottom-30)gw.scrollTop+=14},30)}
+  e.preventDefault();document.querySelectorAll('#gw .grow').forEach(r=>r.classList.remove('gb4','gaf'));gro.tgt=null;
+  for(const r of document.querySelectorAll('#gw .grow')){if(r===gro.row||r.dataset.key==='_none')continue;const b=r.getBoundingClientRect();if(e.clientY>=b.top&&e.clientY<=b.bottom){gro.tgt=r.dataset.key;gro.pos=e.clientY<b.top+b.height/2?'b':'a';r.classList.add(gro.pos==='b'?'gb4':'gaf');break}}
+},{passive:false});
+document.addEventListener('pointerup',()=>{if(!gro)return;const g=gro;gro=null;clearInterval(g.tm);document.body.classList.remove('is-dragging');document.querySelectorAll('#gw .grow').forEach(r=>r.classList.remove('gb4','gaf','gdrag'));
+  if(!g.on||!g.tgt)return;suppressClick=true;setTimeout(()=>suppressClick=false,60);
+  const k=gCurKeys().filter(x=>x!==g.key);const i=k.indexOf(g.tgt);k.splice(g.pos==='b'?i:i+1,0,g.key);gSetOrder(k);toast('จัดลำดับโครงการแล้ว')});
 document.addEventListener('input',e=>{if(e.target.id==='gzr')gZoomTo(gRToPx(+e.target.value))});
 document.addEventListener('wheel',e=>{const gw=e.target.closest&&e.target.closest('#gw');if(!gw)return;
   const onScale=!!e.target.closest('.gscale');if(!(e.ctrlKey||e.metaKey||onScale))return;e.preventDefault();
@@ -1243,6 +1282,8 @@ const ACT={
   gdone:()=>{ui.gdone=!ui.gdone;ganttPrefsSave();render()},
   gcol:(el,id)=>{ui.gc=ui.gc.includes(id)?ui.gc.filter(x=>x!==id):[...ui.gc,id];ganttPrefsSave();render()},
   gcolAll:()=>{const keys=[...document.querySelectorAll('.gcol')].map(b=>b.dataset.id);ui.gc=keys.every(k=>ui.gc.includes(k))?[]:keys;ganttPrefsSave();render()},
+  gsort:el=>{ui.gsort=el.dataset.m;if(ui.gsort==='manual'&&!Array.isArray(S.ganttOrder)){S.ganttOrder=gCurKeys();save()}ganttPrefsSave();render()},
+  gmove:(el,id)=>{const k=gCurKeys(),i=k.indexOf(id),j=i+(+el.dataset.d);if(i<0||j<0||j>=k.length)return;[k[i],k[j]]=[k[j],k[i]];gSetOrder(k)},
   ganttFor:(el,id)=>{ui.gf=[id];ui.gsx=null;ganttPrefsSave();ui.view='timeline';render();window.scrollTo(0,0)},
   calMode:el=>{ui.calMode=el.dataset.m;render()},
   pickDay:(el,id)=>{const t=S.tasks.find(x=>x.id===id);t&&pickDay(t)},
